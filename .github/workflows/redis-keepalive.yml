@@ -2,11 +2,11 @@ name: Redis Keep-Alive
 
 on:
   schedule:
-    - cron: '0 0 * * 0' # Every Sunday at 00:00 UTC
+    - cron: '0 0 */5 * *' # Every 5 days at 00:00 UTC
   workflow_dispatch:
 
 jobs:
-  ping-redis:
+  keepalive-redis:
     runs-on: ubuntu-latest
     steps:
       - name: Setup Node.js
@@ -17,7 +17,7 @@ jobs:
       - name: Install ioredis
         run: npm install --prefix /tmp/redis-keepalive --no-save ioredis
 
-      - name: Ping Redis and set keepalive timestamp
+      - name: Send Redis keep-alive command
         env:
           REDIS_URL: ${{ secrets.REDIS_URL }}
           NODE_PATH: /tmp/redis-keepalive/node_modules
@@ -29,21 +29,29 @@ jobs:
               console.error("REDIS_URL secret is not set.");
               process.exit(1);
             }
-            const client = new Redis(redisUrl, {
-              connectTimeout: 10000,
-              maxRetriesPerRequest: 2,
-              retryStrategy: () => null
-            });
+
+            let client;
+            try {
+              client = new Redis(redisUrl, {
+                connectTimeout: 10000,
+                maxRetriesPerRequest: 1,
+                retryStrategy: () => null
+              });
+            } catch (err) {
+              console.error("Invalid REDIS_URL:", err.message);
+              process.exit(1);
+            }
+
             client.on("error", (err) => {
               console.error("Redis client error:", err.message);
             });
+
             (async () => {
               try {
-                const pong = await client.ping();
                 const timestamp = new Date().toISOString();
-                await client.set("keepalive", timestamp);
-                console.log("Redis PING:", pong, "| keepalive =", timestamp);
-                await client.quit();
+                const res = await client.set("keepalive", timestamp, "EX", 60);
+                console.log("Redis keep-alive OK:", res, "| keepalive =", timestamp, "(EX 60s)");
+                await client.quit().catch(() => client.disconnect());
                 process.exit(0);
               } catch (err) {
                 console.error("Redis keep-alive failed:", err.message);
