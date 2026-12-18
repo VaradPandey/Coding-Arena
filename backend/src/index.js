@@ -25,19 +25,21 @@ app.options(['/health', '/api/health'], (req, res) => {
     res.sendStatus(204);
 });
 
-const handleHealthCheck = (req, res) => {
+app.get('/health', (req, res) => {
     res.set('Access-Control-Allow-Origin', '*');
-    res.json({
+    res.status(200).send('ok');
+});
+
+app.get('/api/health', (req, res) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    res.status(200).json({
         status: 'ok',
         service: 'code_arena_api',
         environment: config.nodeEnv,
         uptime: process.uptime(),
         timestamp: new Date().toISOString()
     });
-};
-
-app.get('/health', handleHealthCheck);
-app.get('/api/health', handleHealthCheck);
+});
 
 app.use(cors({
     origin: config.allowedOrigins
@@ -63,14 +65,19 @@ async function startServer() {
         await pool.query('SELECT NOW();');
         console.log('[API] Database Connected');
         
-        // Redis connection is implicit in ioredis, but we can verify it
-        if (redisClient.status === 'ready') {
-             console.log('[API] Redis Connected');
-        }
-
-        // Clean up stale presence keys from previous server sessions
+        // Clean up stale presence keys once Redis is ready without blocking server startup
         const presenceService = require('./modules/presence/presence.service');
-        await presenceService.cleanupAllPresence();
+        if (redisClient.status === 'ready') {
+            console.log('[API] Redis Connected');
+            await presenceService.cleanupAllPresence();
+        } else {
+            redisClient.once('ready', () => {
+                console.log('[API] Redis Connected');
+                presenceService.cleanupAllPresence().catch((err) => {
+                    console.error('[Presence] Startup cleanup error:', err.message);
+                });
+            });
+        }
         
         server.listen(PORT, () => {
             console.log('[API] Socket.IO Started');

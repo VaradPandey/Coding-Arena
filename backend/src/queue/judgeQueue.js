@@ -14,16 +14,20 @@ const connection = new IORedis(redisUrl, {
     maxRetriesPerRequest: null,
     enableReadyCheck: false,
     retryStrategy(times) {
-        return Math.min(times * 150, 4000);
+        return Math.min(times * 200, 5000);
     }
 });
 
 connection.on('error', (err) => {
-    console.warn('⚠️ BullMQ Redis connection notice:', err.message);
+    console.warn('[Redis:judgeQueue] Connection error:', err.message);
 });
 
 // Create the BullMQ queue
 const judgeQueue = new Queue('judge', { connection });
+
+judgeQueue.on('error', (err) => {
+    console.warn('[BullMQ:judgeQueue] Queue error:', err.message);
+});
 
 connection.ping().then(() => {
     console.log('✅ Successfully connected to Redis for BullMQ.');

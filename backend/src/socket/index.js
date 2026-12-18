@@ -1,6 +1,6 @@
 const { Server } = require('socket.io');
 const { createAdapter } = require('@socket.io/redis-adapter');
-const { pubClient, subClient } = require('../redis/client');
+const { pubClient, subClient, redisClient } = require('../redis/client');
 const { verifyToken } = require('../utils/jwt');
 const { registerHandlers } = require('./handlers');
 const roomService = require('../modules/rooms/room.service');
@@ -16,6 +16,9 @@ const initializeSocket = (httpServer) => {
 
     // Use Redis Adapter for multi-process broadcasting (Judge integration)
     io.adapter(createAdapter(pubClient, subClient));
+    io.of('/').adapter.on('error', (err) => {
+        console.error('[Socket.IO Redis Adapter] Error:', err.message);
+    });
 
     // Middleware for Authentication
     io.use((socket, next) => {
@@ -77,11 +80,12 @@ const initializeSocket = (httpServer) => {
 
     // Start background matchmaking heartbeat (evaluates waiting queue every 2s)
     const matchmakingService = require('../modules/matchmaking/matchmaking.service');
-    setInterval(() => {
+    setInterval(async () => {
+        if (redisClient.status !== 'ready') return;
         try {
-            matchmakingService.attemptMatch(io);
+            await matchmakingService.attemptMatch(io);
         } catch (err) {
-            console.error('[Matchmaking Heartbeat Error]:', err);
+            console.error('[Matchmaking Heartbeat Error]:', err.message);
         }
     }, 2000);
 

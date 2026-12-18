@@ -24,9 +24,26 @@ const isProdMode = rawMode.toLowerCase() === 'prod' || rawMode.toLowerCase() ===
 
 // Dynamically select Redis, Database & CORS depending on mode
 const cleanStr = (s) => (typeof s === 'string' ? s.trim().replace(/^["']|["']$/g, '') : s);
+
+const buildRedisUrlFromEnv = () => {
+    const host = cleanStr(process.env.REDIS_HOST);
+    if (!host) return null;
+
+    const port = cleanStr(process.env.REDIS_PORT) || '6379';
+    const username = cleanStr(process.env.REDIS_USERNAME);
+    const password = cleanStr(process.env.REDIS_PASSWORD);
+    const protocol = cleanStr(process.env.REDIS_TLS) === 'true' ? 'rediss' : 'redis';
+
+    const auth = password
+        ? `${encodeURIComponent(username || 'default')}:${encodeURIComponent(password)}@`
+        : '';
+
+    return `${protocol}://${auth}${host}:${port}`;
+};
+
 const redisUrl = cleanStr(isProdMode
-    ? (process.env.PROD_REDIS_URL || process.env.REDIS_URL || 'redis://localhost:6379')
-    : (process.env.REDIS_URL || process.env.LOCAL_REDIS_URL || 'redis://localhost:6379'));
+    ? (process.env.PROD_REDIS_URL || process.env.REDIS_URL || buildRedisUrlFromEnv() || 'redis://localhost:6379')
+    : (process.env.REDIS_URL || process.env.LOCAL_REDIS_URL || buildRedisUrlFromEnv() || 'redis://localhost:6379'));
 
 const databaseUrl = cleanStr(isProdMode
     ? (process.env.PROD_DATABASE_URL || process.env.DATABASE_URL)

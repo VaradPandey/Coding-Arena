@@ -1,0 +1,54 @@
+name: Redis Keep-Alive
+
+on:
+  schedule:
+    - cron: '0 0 * * 0' # Every Sunday at 00:00 UTC
+  workflow_dispatch:
+
+jobs:
+  ping-redis:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install ioredis
+        run: npm install --prefix /tmp/redis-keepalive --no-save ioredis
+
+      - name: Ping Redis and set keepalive timestamp
+        env:
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+          NODE_PATH: /tmp/redis-keepalive/node_modules
+        run: |
+          node -e '
+            const Redis = require("ioredis");
+            const redisUrl = (process.env.REDIS_URL || "").trim();
+            if (!redisUrl) {
+              console.error("REDIS_URL secret is not set.");
+              process.exit(1);
+            }
+            const client = new Redis(redisUrl, {
+              connectTimeout: 10000,
+              maxRetriesPerRequest: 2,
+              retryStrategy: () => null
+            });
+            client.on("error", (err) => {
+              console.error("Redis client error:", err.message);
+            });
+            (async () => {
+              try {
+                const pong = await client.ping();
+                const timestamp = new Date().toISOString();
+                await client.set("keepalive", timestamp);
+                console.log("Redis PING:", pong, "| keepalive =", timestamp);
+                await client.quit();
+                process.exit(0);
+              } catch (err) {
+                console.error("Redis keep-alive failed:", err.message);
+                client.disconnect();
+                process.exit(1);
+              }
+            })();
+          '
